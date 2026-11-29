@@ -95,129 +95,66 @@ func decodeField(dst reflect.Value, a arrow.Array, i int, nullable bool) error {
 	}
 	return nil
 }
+
+// namedUnary registers a method whose parameters are one named control record.
+// VGI-RPC unwraps the record (one complete IPC batch, one row, exact schema)
+// before the handler runs.
 func namedUnary[P any, R any](server *vgirpc.Server, name string, handler func(context.Context, *vgirpc.CallContext, requestParams[P]) (R, error)) {
 	vgirpc.Unary(server, name, func(ctx context.Context, call *vgirpc.CallContext, p P) (R, error) {
-		raw, exists := ctx.Value(requestKey{}).([]byte)
-		if !exists {
-			var z R
-			return z, failure("invalid_arguments", "Missing named control record")
-		}
-		v, e := decodeRecord[P](raw)
-		if e != nil {
-			var z R
-			return z, e
-		}
-		return handler(ctx, call, requestParams[P]{v})
+		return handler(ctx, call, requestParams[P]{p})
 	})
 }
 
-type requestKey struct{}
-type validationKey struct{}
-type validationHook struct{}
+// rawCleanup names the handle a raw-stream dispatch releases when it ends.
+type rawCleanup struct{ method, sessionID, id string }
 
-func (validationHook) OnDispatchStart(ctx context.Context, info vgirpc.DispatchInfo) (context.Context, vgirpc.HookToken) {
+// noteRawCleanup records, on a raw stream connection, the result or statement
+// whose stream state is released when the current dispatch ends. Dispatch
+// hooks see only the request's shape, so the handler supplies the handles.
+func noteRawCleanup(ctx context.Context, method, sessionID, id string) {
+	if raw, ok := ctx.Value(rawConnectionKey{}).(*rawConnection); ok {
+		raw.mu.Lock()
+		raw.cleanup = &rawCleanup{method, sessionID, id}
+		raw.mu.Unlock()
+	}
+}
+
+type dispatchHook struct{}
+
+func (dispatchHook) OnDispatchStart(ctx context.Context, _ vgirpc.DispatchInfo) (context.Context, vgirpc.HookToken) {
 	if raw, ok := ctx.Value(rawConnectionKey{}).(*rawConnection); ok {
 		raw.begin()
 	}
-	reject := func(e error) (context.Context, vgirpc.HookToken) {
-		if raw, ok := ctx.Value(rawConnectionKey{}).(*rawConnection); ok {
-			raw.reject(e)
-		}
-		return context.WithValue(ctx, validationKey{}, e), nil
-	}
-	if len(info.RequestData) == 0 {
-		return ctx, nil
-	}
-	r, e := ipc.NewReader(bytes.NewReader(info.RequestData))
-	if e != nil {
-		return reject(failure("invalid_arguments", "Invalid request"))
-	}
-	defer r.Release()
-	if !r.Next() || r.RecordBatch().NumRows() != 1 {
-		return reject(failure("invalid_arguments", "Request must have one row"))
-	}
-	b := r.RecordBatch()
-	for i, f := range b.Schema().Fields() {
-		if !f.Nullable && b.Column(i).IsNull(0) {
-			return reject(failure("invalid_arguments", "Null required request field"))
-		}
-	}
-	if b.NumCols() == 1 && b.ColumnName(0) == "request" {
-		if bin, ok := b.Column(0).(*array.Binary); ok && !bin.IsNull(0) {
-			raw := append([]byte{}, bin.Value(0)...)
-			if e := validateNamed(info.Method, raw); e != nil {
-				return reject(e)
-			}
-			ctx = context.WithValue(ctx, requestKey{}, raw)
-		}
-	}
 	return ctx, nil
 }
-func (validationHook) OnDispatchEnd(ctx context.Context, _ vgirpc.HookToken, info vgirpc.DispatchInfo, _ *vgirpc.CallStatistics, _ error) {
+func (dispatchHook) OnDispatchEnd(ctx context.Context, _ vgirpc.HookToken, info vgirpc.DispatchInfo, _ *vgirpc.CallStatistics, _ error) {
 	raw, ok := ctx.Value(rawConnectionKey{}).(*rawConnection)
 	if !ok {
 		return
 	}
 	defer raw.reset()
-	if info.Method != "read_result" && info.Method != "bind" && info.Method != "bind_stream" {
+	raw.mu.Lock()
+	c := raw.cleanup
+	raw.cleanup = nil
+	raw.mu.Unlock()
+	if c == nil || c.method != info.Method {
 		return
-	}
-	reader, e := ipc.NewReader(bytes.NewReader(info.RequestData))
-	if e != nil {
-		return
-	}
-	defer reader.Release()
-	if !reader.Next() {
-		return
-	}
-	b := reader.RecordBatch()
-	value := func(name string) string {
-		for i, f := range b.Schema().Fields() {
-			if f.Name == name {
-				if a, ok := b.Column(i).(*array.String); ok && a.Len() == 1 && !a.IsNull(0) {
-					return a.Value(0)
-				}
-			}
-		}
-		return ""
 	}
 	service, ok := info.Implementation.(*Service)
 	if !ok {
 		return
 	}
 	call := &vgirpc.CallContext{Auth: raw.auth, Implementation: service}
-	ss, unlock, e := service.acquire(context.Background(), call, value("session_id"))
+	ss, unlock, e := service.acquire(context.Background(), call, c.sessionID)
 	if e != nil {
 		return
 	}
 	defer unlock()
-	if info.Method == "read_result" {
-		service.closeResult(ss, value("result_id"))
-	} else {
-		if st := ss.statements[value("statement_id")]; st != nil && st.binding != nil && !st.binding.finished {
-			clearBinding(st)
-		}
+	if c.method == "read_result" {
+		service.closeResult(ss, c.id)
+	} else if st := ss.statements[c.id]; st != nil && st.binding != nil && !st.binding.finished {
+		clearBinding(st)
 	}
-}
-func validateNamed(method string, raw []byte) error {
-	var e error
-	switch method {
-	case "open_connection":
-		_, e = decodeRecord[OpenConnectionRequest](raw)
-	case "set_connection_option":
-		_, e = decodeRecord[SetConnectionOptionRequest](raw)
-	case "set_statement_option":
-		_, e = decodeRecord[SetStatementOptionRequest](raw)
-	case "get_info":
-		_, e = decodeRecord[GetInfoRequest](raw)
-	case "get_objects":
-		_, e = decodeRecord[GetObjectsRequest](raw)
-	case "get_table_schema":
-		_, e = decodeRecord[GetTableSchemaRequest](raw)
-	case "get_statistics":
-		_, e = decodeRecord[GetStatisticsRequest](raw)
-	}
-	return e
 }
 
 // boundedAllocator limits Arrow-owned allocations before allocating. Arrow's

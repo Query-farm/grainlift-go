@@ -22,6 +22,7 @@ type BindCursor struct {
 }
 
 func (s *Service) startBind(ctx context.Context, call *vgirpc.CallContext, p bindParams, stream bool) (*vgirpc.StreamResult, error) {
+	noteRawCleanup(ctx, call.Method, p.SessionID, p.StatementID)
 	return runStatement(s, ctx, call, p.SessionID, p.StatementID, func(ss *session, st *statement) (*vgirpc.StreamResult, error) {
 		if len(p.SchemaIPC) > s.limits.BatchBytes {
 			return nil, failure("invalid_arguments", "Binding schema limit exceeded")

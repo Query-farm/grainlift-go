@@ -259,11 +259,15 @@ func (s *s3Storage) pair() (vgirpc.UploadURL, error) {
 		UploadURL:   s.signer.presign(http.MethodPut, key, now, s.ttl),
 		DownloadURL: s.signer.presign(http.MethodGet, key, now, s.ttl),
 		ExpiresAt:   now.Add(s.ttl).UTC(),
+		Headers:     map[string]string{},
+		ObjectID:    key,
 	}, nil
 }
 
-// GenerateUploadURL implements vgirpc.UploadURLProvider.
-func (s *s3Storage) GenerateUploadURL(*arrow.Schema) (vgirpc.UploadURL, error) { return s.pair() }
+// GenerateUploadURL implements vgirpc.UploadURLProvider (upload URLs v2). The
+// URL is signed for the bucket key only, not the size or checksum; the
+// service checks both when it fetches the object.
+func (s *s3Storage) GenerateUploadURL(int64, string) (vgirpc.UploadURL, error) { return s.pair() }
 
 // Upload implements vgirpc.ExternalStorage: PUT data, return a GET URL.
 func (s *s3Storage) Upload(data []byte, _ *arrow.Schema, contentEncoding string) (string, error) {

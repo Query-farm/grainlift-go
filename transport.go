@@ -59,6 +59,7 @@ type rawConnection struct {
 	mu                      sync.Mutex
 	remaining, max, written int64
 	rejection               error
+	cleanup                 *rawCleanup
 	idle                    time.Duration
 	auth                    *vgirpc.AuthContext
 	service                 *Service
@@ -89,7 +90,13 @@ func (c *rawConnection) Write(p []byte) (int, error) {
 	c.mu.Unlock()
 	return n, e
 }
-func (c *rawConnection) begin()         { c.mu.Lock(); c.written = 0; c.rejection = nil; c.mu.Unlock() }
+func (c *rawConnection) begin() {
+	c.mu.Lock()
+	c.written = 0
+	c.rejection = nil
+	c.cleanup = nil
+	c.mu.Unlock()
+}
 func (c *rawConnection) reject(e error) { c.mu.Lock(); c.rejection = e; c.mu.Unlock() }
 func (c *rawConnection) recoverRequest() {
 	if recover() == nil {

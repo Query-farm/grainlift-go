@@ -5,9 +5,10 @@ Build Go workers that applications access through the ordinary [Grainlift ADBC d
 ## Status
 
 HTTP, HTTPS, loopback TCP, mTLS TCP, and Iroh use the declared, published
-[vgi-rpc-go v0.30.0](https://github.com/Query-farm/vgi-rpc-go/releases/tag/v0.30.0).
-The raw adapters require its network-safe serving entrypoint and fail closed
-with older VGI versions.
+[vgi-rpc-go v0.38.1](https://github.com/Query-farm/vgi-rpc-go/releases/tag/v0.38.1),
+which speaks VGI-RPC protocol 3.4 (protocol version negotiation, upload URLs
+v2, hosted mode). The raw adapters require its network-safe serving
+entrypoint and fail closed with older VGI versions.
 
 This is an initial SDK. Backend capabilities depend on the implementation you supply; unsupported operations return ADBC `NOT_IMPLEMENTED`. Correctness and interoperability testing have passed, but sustained production workloads and real database backends still need deployment-specific validation. See [validation evidence](VALIDATION.md).
 
@@ -85,7 +86,7 @@ Iroh uses raw QUIC through a separately installed VGI Iroh bridge. Its upstream 
 
 ### Upstream transport contract
 
-VGI v0.30.0 provides `ServeNetworkWithContext`, which disables local
+VGI v0.30.0 and later provide `ServeNetworkWithContext`, which disables local
 shared-memory negotiation before any network attachment or dispatch. It also
 validates exactly one row in nonempty parameter records, retains the canonical
 empty representation for no-parameter methods, and advertises dynamic header

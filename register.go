@@ -172,6 +172,7 @@ func (s *Service) register(rpc *vgirpc.Server) {
 		return runSession(s, ctx, c, p.SessionID, func(ss *session) (OkResponse, error) { s.closeResult(ss, p.ResultID); return ok(nil) })
 	})
 	vgirpc.DynamicProducerWithHeader(rpc, "read_result", nil, func(ctx context.Context, c *vgirpc.CallContext, p readParams) (*vgirpc.StreamResult, error) {
+		noteRawCleanup(ctx, "read_result", p.SessionID, p.ResultID)
 		return runSession(s, ctx, c, p.SessionID, func(ss *session) (*vgirpc.StreamResult, error) {
 			r := ss.results[p.ResultID]
 			if r == nil {

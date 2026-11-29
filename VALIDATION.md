@@ -1,6 +1,6 @@
 # Validation
 
-The Go SDK and example were tested on EC2 Linux ARM64 on 2026-09-26/27. The standalone SDK used Go 1.26.0; development workspaces used Go 1.26.8. All compilation, race tests, and native-driver tests in the table below ran remotely. These are correctness checks, not throughput measurements or sustained production soak results. The module now declares published VGI-RPC Go v0.30.0; the historical table predates that dependency update.
+The Go SDK and example were tested on EC2 Linux ARM64 on 2026-09-26/27. The standalone SDK used Go 1.26.0; development workspaces used Go 1.26.8. All compilation, race tests, and native-driver tests in the table below ran remotely. These are correctness checks, not throughput measurements or sustained production soak results. The module now declares published VGI-RPC Go v0.38.1 (protocol 3.4); the historical table predates that dependency update. With v0.38.1 the SDK race tests and `go vet` pass on EC2 Linux ARM64 (Go 1.26.11).
 
 ## Dependency configurations
 

@@ -189,7 +189,7 @@ func (s *Service) newRPC() (*vgirpc.Server, error) {
 	rpc.SetServiceName(ProtocolName)
 	rpc.SetProtocolVersion(ProtocolVersion)
 	rpc.SetImplementation(s)
-	rpc.SetDispatchHook(validationHook{})
+	rpc.SetDispatchHook(dispatchHook{})
 	s.register(rpc)
 	if e := vgirpc.RegisterReflection(rpc); e != nil {
 		return nil, e
@@ -309,9 +309,6 @@ func identifier() string {
 	return hex.EncodeToString(b[:])
 }
 func (s *Service) acquire(ctx context.Context, call *vgirpc.CallContext, id string) (*session, func(), error) {
-	if e, ok := ctx.Value(validationKey{}).(error); ok {
-		return nil, nil, e
-	}
 	owner, e := principal(call)
 	if e != nil {
 		return nil, nil, e
@@ -344,9 +341,6 @@ func (s *Service) acquire(ctx context.Context, call *vgirpc.CallContext, id stri
 	return ss, unlock, nil
 }
 func (s *Service) open(ctx context.Context, call *vgirpc.CallContext, p OpenConnectionRequest) (SessionResponse, error) {
-	if e, ok := ctx.Value(validationKey{}).(error); ok {
-		return SessionResponse{}, e
-	}
 	owner, e := principal(call)
 	if e != nil {
 		return SessionResponse{}, e
@@ -542,9 +536,6 @@ func (s *Service) ResourceCounts() map[string]int {
 	return map[string]int{"sessions": len(s.sessions)}
 }
 func (s *Service) cancel(ctx context.Context, c *vgirpc.CallContext, sid, stid string) (OkResponse, error) {
-	if e, ok := ctx.Value(validationKey{}).(error); ok {
-		return okResponseError(e)
-	}
 	owner, e := principal(c)
 	if e != nil {
 		return ok(e)
